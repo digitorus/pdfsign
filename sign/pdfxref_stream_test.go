@@ -175,6 +175,48 @@ func TestEncodePNGUPBytes(t *testing.T) {
 	}
 }
 
+func TestWriteXrefStreamHeaderKeepsInfo(t *testing.T) {
+	tests := []struct {
+		name     string
+		file     string
+		wantInfo string
+	}{
+		{"xref stream with Info", "../testfiles/testfile17.pdf", "/Info 16 0 R"},
+		{"xref table with Info", "../testfiles/testfile12.pdf", "/Info 15 0 R"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := os.Open(tt.file)
+			if err != nil {
+				t.Fatalf("Failed to open test file: %v", err)
+			}
+			defer func() { _ = f.Close() }()
+
+			finfo, err := f.Stat()
+			if err != nil {
+				t.Fatalf("Failed to get file info: %v", err)
+			}
+
+			r, err := pdf.NewReader(f, finfo.Size())
+			if err != nil {
+				t.Fatalf("Failed to create PDF reader: %v", err)
+			}
+
+			context := &SignContext{InputFile: f, PDFReader: r}
+
+			var buf bytes.Buffer
+			if err := writeXrefStreamHeader(&buf, context, 0); err != nil {
+				t.Fatalf("writeXrefStreamHeader() error = %v", err)
+			}
+
+			if !strings.Contains(buf.String(), tt.wantInfo) {
+				t.Errorf("header missing %q:\n%s", tt.wantInfo, buf.String())
+			}
+		})
+	}
+}
+
 func TestWriteXrefStream(t *testing.T) {
 	input_file, err := os.Open("../testfiles/testfile12.pdf")
 	if err != nil {

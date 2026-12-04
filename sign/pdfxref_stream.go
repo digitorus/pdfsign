@@ -129,6 +129,13 @@ func writeXrefStreamHeader(buffer *bytes.Buffer, context *SignContext, streamLen
 		fmt.Fprintf(buffer, "  /ID [<%s><%s>]\n", id0, id1)
 	}
 
+	// Keep the Document Information Dictionary reachable from the latest trailer.
+	if info := context.PDFReader.Trailer().Key("Info"); !info.IsNull() {
+		if ptr := info.GetPtr(); ptr.GetID() != 0 {
+			fmt.Fprintf(buffer, "  /Info %d %d R\n", ptr.GetID(), ptr.GetGen())
+		}
+	}
+
 	// Propagate /Encrypt reference for encrypted PDFs
 	encrypt := context.PDFReader.Trailer().Key("Encrypt")
 	if !encrypt.IsNull() {

@@ -265,6 +265,77 @@ func TestSignPDF(t *testing.T) {
 	})
 }
 
+func TestSignPDFKeepsInfoInTrailer(t *testing.T) {
+	cert, pkey := sign.LoadCertificateAndKey(t)
+	if cert == nil || pkey == nil {
+		t.FailNow()
+	}
+
+	files := []string{
+		"../testfiles/testfile12.pdf", // xref table
+		"../testfiles/testfile17.pdf", // xref stream
+		"../testfiles/compatibility/testfile30.pdf",
+	}
+
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			want := trailerInfo(t, file)
+			if want == "" {
+				t.Fatalf("%s has no /Info in its trailer", file)
+			}
+
+			outPath := filepath.Join(t.TempDir(), "signed.pdf")
+			err := sign.SignFile(file, outPath, sign.SignData{
+				Signature: sign.SignDataSignature{
+					Info: sign.SignDataSignatureInfo{
+						Name: "John Doe",
+						Date: time.Now().Local(),
+					},
+					CertType: sign.ApprovalSignature,
+				},
+				Signer:          pkey,
+				Certificate:     cert,
+				DigestAlgorithm: crypto.SHA256,
+			})
+			if err != nil {
+				t.Fatalf("SignFile() error = %v", err)
+			}
+
+			if got := trailerInfo(t, outPath); got != want {
+				t.Errorf("trailer /Info after signing = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// trailerInfo returns the /Info entry of the latest trailer as "id gen", or "" when absent.
+func trailerInfo(t *testing.T, path string) string {
+	t.Helper()
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer func() { _ = f.Close() }()
+
+	finfo, err := f.Stat()
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+
+	r, err := pdf.NewReader(f, finfo.Size())
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	info := r.Trailer().Key("Info")
+	if info.IsNull() {
+		return ""
+	}
+	ptr := info.GetPtr()
+	return fmt.Sprintf("%d %d", ptr.GetID(), ptr.GetGen())
+}
+
 func TestSignPDFVisibleAll(t *testing.T) {
 	testSignAllFiles(t, sign.SignData{
 		Signature: sign.SignDataSignature{
