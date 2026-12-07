@@ -34,6 +34,10 @@ func (d *Document) Write(output io.Writer) (*Result, error) {
 	currentSize := d.size
 	currentRdr := d.rdr
 
+	if len(d.pendingInfo) > 0 && len(d.pendingSigns) == 0 {
+		return nil, fmt.Errorf("document information can only be written with a signature; call Sign() first")
+	}
+
 	for i, sb := range d.pendingSigns {
 		// Validate Format
 		switch sb.format {
@@ -98,6 +102,11 @@ func (d *Document) Write(output io.Writer) (*Result, error) {
 		}
 		for id, content := range fieldUpdates {
 			signData.Updates[id] = content
+		}
+
+		// Document information goes into the first signed revision only.
+		if i == 0 {
+			signData.Info = d.pendingInfo
 		}
 
 		// For now simple assignment, assumes 1 signature usually.
