@@ -213,6 +213,17 @@ if err := doc.SetField("Comments", ""); err != nil {
 doc.Sign(signer, cert).Reason("Form Filled").Write(output)
 ```
 
+### Document Information
+
+Set entries of the document information dictionary (`/Info`), such as Title, Author or Keywords, in the same revision as the signature. The signed bytes cover the change, and other entries keep their value. The document needs an indirect `/Info` dictionary, and a signature must be staged.
+
+```go
+if err := doc.SetInfo("Keywords", "transaction-1234"); err != nil {
+    log.Fatal(err)
+}
+doc.Sign(signer, cert).Reason("Approved").Write(output)
+```
+
 ### Signature Extraction
 
 You can iterate over all signatures in a document to inspect their properties or extract raw data without performing full cryptographic verification.
@@ -556,3 +567,5 @@ go test -v ./sign -run TestSignDSSValidation
 ## Legacy API (Deprecated)
 
 The old `sign.SignFile` and `verify.VerifyFile` APIs are deprecated. Please migrate to the `pdfsign` package.
+
+`SignData.Updates` (raw object updates) has no fluent replacement. For the document information dictionary use `doc.SetInfo`.

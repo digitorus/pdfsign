@@ -58,7 +58,12 @@ func (context *SignContext) writeXrefStream() error {
 func writeXrefStreamEntries(buffer *bytes.Buffer, context *SignContext) error {
 	// Write updated entries first
 	for _, entry := range context.updatedXrefEntries {
-		writeXrefStreamLine(buffer, 1, int(entry.Offset), 0)
+		// The generation has one byte in the /W [1 4 1] layout.
+		if entry.Generation > 255 {
+			return fmt.Errorf("object %d has generation %d, which does not fit the xref stream", entry.ID, entry.Generation)
+		}
+
+		writeXrefStreamLine(buffer, 1, int(entry.Offset), byte(entry.Generation))
 	}
 
 	// Write new entries
@@ -127,6 +132,13 @@ func writeXrefStreamHeader(buffer *bytes.Buffer, context *SignContext, streamLen
 		id0 := hex.EncodeToString([]byte(id.Index(0).RawString()))
 		id1 := hex.EncodeToString([]byte(id.Index(1).RawString()))
 		fmt.Fprintf(buffer, "  /ID [<%s><%s>]\n", id0, id1)
+	}
+
+	// Keep the Document Information Dictionary reachable from the latest trailer.
+	if info := context.PDFReader.Trailer().Key("Info"); !info.IsNull() {
+		if ptr := info.GetPtr(); ptr.GetID() != 0 {
+			fmt.Fprintf(buffer, "  /Info %d %d R\n", ptr.GetID(), ptr.GetGen())
+		}
 	}
 
 	// Propagate /Encrypt reference for encrypted PDFs
