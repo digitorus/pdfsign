@@ -58,7 +58,12 @@ func (context *SignContext) writeXrefStream() error {
 func writeXrefStreamEntries(buffer *bytes.Buffer, context *SignContext) error {
 	// Write updated entries first
 	for _, entry := range context.updatedXrefEntries {
-		writeXrefStreamLine(buffer, 1, int(entry.Offset), 0)
+		// The generation has one byte in the /W [1 4 1] layout.
+		if entry.Generation > 255 {
+			return fmt.Errorf("object %d has generation %d, which does not fit the xref stream", entry.ID, entry.Generation)
+		}
+
+		writeXrefStreamLine(buffer, 1, int(entry.Offset), byte(entry.Generation))
 	}
 
 	// Write new entries

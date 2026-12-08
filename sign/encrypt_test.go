@@ -113,7 +113,7 @@ func TestEncryptObject(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := encryptObject(fakeEncrypter{}, id, []byte(tt.in))
+			got, err := encryptObject(fakeEncrypter{}, id, 0, []byte(tt.in))
 			if err != nil {
 				t.Fatalf("encryptObject: %v", err)
 			}
@@ -147,7 +147,7 @@ func TestEncryptObjectErrors(t *testing.T) {
 		"]",
 		"<< /A << /B 1 >>",
 	} {
-		if _, err := encryptObject(fakeEncrypter{}, 1, []byte(in)); err == nil {
+		if _, err := encryptObject(fakeEncrypter{}, 1, 0, []byte(in)); err == nil {
 			t.Errorf("encryptObject(%q): want error, got nil", in)
 		}
 	}
@@ -164,7 +164,7 @@ func TestEncryptObjectEncrypterError(t *testing.T) {
 		"<< /T (x) >>",
 		"<< /Length 1 >>\nstream\nx\nendstream",
 	} {
-		if _, err := encryptObject(failingEncrypter{}, 1, []byte(in)); err == nil || !strings.Contains(err.Error(), "encryption failed") {
+		if _, err := encryptObject(failingEncrypter{}, 1, 0, []byte(in)); err == nil || !strings.Contains(err.Error(), "encryption failed") {
 			t.Errorf("encryptObject(%q) error = %v, want the encrypter error", in, err)
 		}
 	}
@@ -172,7 +172,7 @@ func TestEncryptObjectEncrypterError(t *testing.T) {
 
 func TestWriteObjectUnencryptedUnchanged(t *testing.T) {
 	obj := []byte("<< /T (Signature 1) >>")
-	got, err := encryptObject(nil, 1, obj)
+	got, err := encryptObject(nil, 1, 0, obj)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func appendEncrypted(t *testing.T, data []byte, objects map[uint32]string) (map[
 	written := make(map[uint32][]byte)
 	offsets := make(map[uint32]int)
 	for _, id := range ids {
-		obj, err := encryptObject(rdr, id, []byte(objects[id]))
+		obj, err := encryptObject(rdr, id, 0, []byte(objects[id]))
 		if err != nil {
 			t.Fatalf("encryptObject(%d): %v", id, err)
 		}
@@ -317,7 +317,7 @@ func TestEncryptObjectCryptFilterErrors(t *testing.T) {
 		"/Filter /Crypt /DecodeParms 5 0 R",
 		"/Filter [/Crypt] /DecodeParms [6 0 R]",
 	} {
-		if _, err := encryptObject(rdr, 100, []byte(streamObject(entries, "x"))); err == nil {
+		if _, err := encryptObject(rdr, 100, 0, []byte(streamObject(entries, "x"))); err == nil {
 			t.Errorf("encryptObject(%q): want error, got nil", entries)
 		}
 	}
@@ -371,7 +371,7 @@ func TestEncryptObjectKeepsEncryptionDictionary(t *testing.T) {
 	}
 
 	obj := []byte("<< /Filter /Standard /V 4 /R 4 /O (owner) /U (user) /P -1 >>")
-	got, err := encryptObject(rdr, encryptID, obj)
+	got, err := encryptObject(rdr, encryptID, 0, obj)
 	if err != nil {
 		t.Fatalf("encryptObject: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestEncryptObjectKeepsEncryptionDictionary(t *testing.T) {
 		t.Errorf("encryptObject(%d) = %s, want the object unchanged", encryptID, got)
 	}
 
-	other, err := encryptObject(rdr, encryptID+1, obj)
+	other, err := encryptObject(rdr, encryptID+1, 0, obj)
 	if err != nil {
 		t.Fatalf("encryptObject: %v", err)
 	}
@@ -425,7 +425,7 @@ func FuzzEncryptObject(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, object []byte) {
-		out, err := encryptObject(fakeEncrypter{}, 7, object)
+		out, err := encryptObject(fakeEncrypter{}, 7, 0, object)
 		if err != nil {
 			return
 		}
