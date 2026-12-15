@@ -136,6 +136,11 @@ func TestCheckPermittedChanges(t *testing.T) {
 		timestamp = "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /Contents <03> /ByteRange [0 0 0 0] >>"
 		rotated   = "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources 5 0 R /MediaBox [0 0 612 792] /Annots [8 0 R 10 0 R] /Rotate 90 >>"
 	)
+	// Keep the widget on the page but move its field entries to a parent.
+	separate := append([]string(nil), certifiedForm...)
+	separate[6] = strings.Replace(separate[6], "8 0 R", "13 0 R", 1)
+	separate[7] = "<< /Type /Annot /Subtype /Widget /Parent 13 0 R /Rect [0 0 10 10] /F 4 >>"
+	separate = append(separate, "<< /FT /Tx /T (name) /V (Ada) /Kids [8 0 R] >>")
 	signing := func(value string) []update {
 		return []update{
 			{7, "<< /Fields [8 0 R 10 0 R 13 0 R] /SigFlags 3 /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> >>"},
@@ -165,6 +170,15 @@ func TestCheckPermittedChanges(t *testing.T) {
 			{8, "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Bob) /Rect [0 0 10 10] /AP << /N 13 0 R >> >>"},
 			{13, "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 0 >>\nstream\n\nendstream"},
 		}, []int{2, 3}, "of field 8"},
+		{"merged widget flags added", nil, 0, []update{
+			{8, strings.Replace(certifiedForm[7], "/Rect", "/F 4 /Rect", 1)},
+		}, []int{3}, "/F of field 8"},
+		{"separate widget flags changed", separate, 0, []update{
+			{8, strings.Replace(separate[7], "/F 4", "/F 0", 1)},
+		}, []int{3}, "/F of widget 8"},
+		{"separate widget appearance updated", separate, 0, []update{
+			{8, strings.Replace(separate[7], "/F 4", "/F 4 /AP << /N 11 0 R >>", 1)},
+		}, []int{2, 3}, "/AP of widget 8"},
 		{"a field renamed", nil, 0, []update{{8, "<< /Type /Annot /Subtype /Widget /FT /Tx /T (other) /V (Ada) /Rect [0 0 10 10] /AP << /N 11 0 R >> >>"}}, nil, "/T of field 8"},
 		{"a field freed", nil, 0, []update{{8, "null"}}, nil, "removes object 8"},
 		{"a field removed from the form", nil, 0, []update{{7, "<< /Fields [10 0 R] /SigFlags 3 /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> >>"}}, nil, "removes a field"},
