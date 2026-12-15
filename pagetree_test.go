@@ -2,9 +2,12 @@ package pdfsign
 
 import (
 	"bytes"
+	"io"
+	"sort"
 	"testing"
 
 	"github.com/digitorus/pdfsign/internal/testpdf"
+	"github.com/digitorus/pdfsign/internal/testpki"
 )
 
 // buildPageTreePDF opens a document built from the given objects, numbered
@@ -41,5 +44,152 @@ func TestFindPageCycle(t *testing.T) {
 
 	if page, err := doc.findPage(3); err == nil || !page.IsNull() {
 		t.Errorf("findPage(3) = %v, %v; want an error and no page", page, err)
+	}
+}
+
+const (
+	pageTreeCatalog = "<< /Type /Catalog /Pages 2 0 R >>"
+	pageTreeFont    = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+)
+
+func pageTreeFontNames(doc *Document) []string {
+	var names []string
+	for _, font := range doc.Fonts() {
+		names = append(names, font.Name)
+	}
+
+	return names
+}
+
+// TestOpenPageTreeCycle checks that Open returns on crafted page trees and
+// still finds the fonts of the pages that can be reached.
+func TestOpenPageTreeCycle(t *testing.T) {
+	t.Run("self reference", func(t *testing.T) {
+		doc := buildPageTreePDF(t,
+			pageTreeCatalog,
+			"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
+		)
+
+		if names := pageTreeFontNames(doc); len(names) != 0 {
+			t.Errorf("fonts = %v, want none", names)
+		}
+	})
+
+	t.Run("two node cycle", func(t *testing.T) {
+		doc := buildPageTreePDF(t,
+			pageTreeCatalog,
+			"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+			"<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [2 0 R] >>",
+		)
+
+		if names := pageTreeFontNames(doc); len(names) != 0 {
+			t.Errorf("fonts = %v, want none", names)
+		}
+	})
+
+	t.Run("cycle in one branch, page in another", func(t *testing.T) {
+		doc := buildPageTreePDF(t,
+			pageTreeCatalog,
+			"<< /Type /Pages /Count 2 /Kids [2 0 R 3 0 R] >>",
+			"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> >>",
+			pageTreeFont,
+		)
+
+		if names := pageTreeFontNames(doc); len(names) != 1 || names[0] != "Helvetica" {
+			t.Errorf("fonts = %v, want [Helvetica]", names)
+		}
+	})
+
+	t.Run("nested pages nodes", func(t *testing.T) {
+		doc := buildPageTreePDF(t,
+			pageTreeCatalog,
+			"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+			"<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [5 0 R] >>",
+			"<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [6 0 R] >>",
+			"<< /Type /Page /Parent 3 0 R /Resources << /Font << /F1 7 0 R >> >> >>",
+			"<< /Type /Page /Parent 4 0 R /Resources << /Font << /F2 8 0 R >> >> >>",
+			pageTreeFont,
+			"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+		)
+
+		names := pageTreeFontNames(doc)
+		sort.Strings(names)
+		if len(names) != 2 || names[0] != "Courier" || names[1] != "Helvetica" {
+			t.Errorf("fonts = %v, want [Courier Helvetica]", names)
+		}
+	})
+
+	t.Run("huge count", func(t *testing.T) {
+		doc := buildPageTreePDF(t,
+			pageTreeCatalog,
+			"<< /Type /Pages /Count 2000000000 /Kids [3 0 R] >>",
+			"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> >>",
+			pageTreeFont,
+		)
+
+		if names := pageTreeFontNames(doc); len(names) != 1 || names[0] != "Helvetica" {
+			t.Errorf("fonts = %v, want [Helvetica]", names)
+		}
+	})
+}
+
+// TestSignPageTreeCycle checks that a visible signature on a document with a
+// crafted /Kids cycle ends instead of overflowing the stack. A stack overflow
+// is fatal and cannot be recovered.
+func TestSignPageTreeCycle(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Cycle Tester")
+
+	tests := []struct {
+		name    string
+		objects []string
+		page    int
+		wantErr bool
+	}{
+		{
+			name: "self reference",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
+			},
+			page:    1,
+			wantErr: true,
+		},
+		{
+			name: "cycle before the page",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+			},
+			page: 1,
+		},
+		{
+			name: "page after the cycle is not reachable twice",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+			},
+			page:    2,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := buildPageTreePDF(t, tt.objects...)
+
+			appearance := NewAppearance(100, 50)
+			appearance.Text("JD")
+			doc.Sign(key, cert).Reason("Test").Appearance(appearance, 10, 10).Page(tt.page)
+
+			_, err := doc.Write(io.Discard)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Write error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
 	}
 }
