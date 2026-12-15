@@ -49,7 +49,7 @@ type objToken struct {
 // (7.6.2), whose placeholder is filled in after signing, cross-reference
 // streams (7.5.8) and the streams that streamEncrypted excludes. If enc is nil
 // the object is returned unchanged.
-func encryptObject(enc objectEncrypter, id uint32, object []byte) ([]byte, error) {
+func encryptObject(enc objectEncrypter, id uint32, generation uint16, object []byte) ([]byte, error) {
 	if enc == nil {
 		return object, nil
 	}
@@ -77,7 +77,7 @@ func encryptObject(enc objectEncrypter, id uint32, object []byte) ([]byte, error
 		}
 	}
 
-	ptr := pdf.NewPtr(id, 0)
+	ptr := pdf.NewPtr(id, generation)
 	out := make([]byte, 0, len(object)+len(object)/2)
 	lengthToken := -1
 	if length, ok := top["Length"]; ok {
