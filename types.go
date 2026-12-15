@@ -126,8 +126,13 @@ type SignatureInfo struct {
 	Contact     string
 	Certificate *x509.Certificate
 	Timestamp   *TimestampInfo
-	ByteRange   [4]int64
-	Format      Format
+	// ByteRange is the signature's /ByteRange as two offset and length
+	// pairs. Only verification sets it, and only when the /ByteRange lies
+	// inside the file, covers at least one byte and has exactly two pairs;
+	// otherwise ByteRange is zero, which therefore always means the range
+	// is unavailable.
+	ByteRange [4]int64
+	Format    Format
 }
 
 // TimestampInfo contains information about a timestamp.

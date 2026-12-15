@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/digitorus/pdf"
+	"github.com/digitorus/pdfsign/internal/signerdata"
 	"github.com/digitorus/pdfsign/verify"
 )
 
@@ -136,8 +137,8 @@ func (b *VerifyBuilder) doExecute() {
 			sigResult.Valid = false
 		}
 
-		if len(signer.ByteRange) == 4 {
-			copy(sigResult.ByteRange[:], signer.ByteRange)
+		if br := signerdata.ByteRange(signer); len(br) == len(sigResult.ByteRange) {
+			copy(sigResult.ByteRange[:], br)
 		}
 		if signer.SignatureTime != nil {
 			sigResult.SigningTime = *signer.SignatureTime

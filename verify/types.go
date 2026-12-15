@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/digitorus/pdfsign/internal/signerdata"
 	"github.com/digitorus/timestamp"
 	"golang.org/x/crypto/ocsp"
 )
@@ -144,7 +145,6 @@ type Signer struct {
 	Location           string               `json:"location"`
 	ContactInfo        string               `json:"contact_info"`
 	ValidSignature     bool                 `json:"valid_signature"`
-	ByteRange          []int64              `json:"byte_range,omitempty"` // Signed /ByteRange as offset and length pairs; nil if invalid.
 	TrustedIssuer      bool                 `json:"trusted_issuer"`
 	RevokedCertificate bool                 `json:"revoked_certificate"`
 	Certificates       []Certificate        `json:"certificates"` // Resolved CMS signer first; remaining embedded certificates follow.
@@ -156,6 +156,12 @@ type Signer struct {
 	TimeSource         string               `json:"time_source"`                // "embedded_timestamp", "signature_time", "current_time"
 	Warnings           []error              `json:"warnings,omitempty"`         // Non-fatal warnings encountered during verification
 	ValidationErrors   []error              `json:"-"`                          // Validation errors encountered
+
+	byteRange []int64 // Validated /ByteRange as offset and length pairs, for package pdfsign through internal/signerdata.
+}
+
+func init() {
+	signerdata.ByteRange = func(signer any) []int64 { return signer.(*Signer).byteRange }
 }
 
 // NewSigner creates a new Signer with default values.

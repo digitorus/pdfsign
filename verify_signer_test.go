@@ -372,7 +372,15 @@ func cmsTestPDF(t *testing.T, sign func([]byte) []byte) []byte {
 
 func cmsTestPDFWithSubFilter(t *testing.T, subFilter string, sign func([]byte) []byte) []byte {
 	t.Helper()
-	const brPlaceholder = "0000000000 0000000000 0000000000 0000000000"
+	return cmsTestPDFWithByteRangePairs(t, subFilter, 2, sign)
+}
+
+// cmsTestPDFWithByteRangePairs writes a /ByteRange of the given number of
+// offset and length pairs: the first ends at /Contents, and the rest split
+// what follows it into adjacent parts, so the signed bytes stay the same.
+func cmsTestPDFWithByteRangePairs(t *testing.T, subFilter string, pairs int, sign func([]byte) []byte) []byte {
+	t.Helper()
+	brPlaceholder := strings.TrimSpace(strings.Repeat("0000000000 ", 2*pairs))
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.7\n")
 	objects := []string{
@@ -398,7 +406,17 @@ func cmsTestPDFWithSubFilter(t *testing.T, subFilter string, sign func([]byte) [
 	start := bytes.Index(data, []byte("/Contents <")) + len("/Contents ")
 	end := start + 32768 + 2
 	br := bytes.Index(data, []byte(brPlaceholder))
-	copy(data[br:], fmt.Sprintf("%010d %010d %010d %010d", 0, start, end, len(data)-end))
+	byteRange := []string{"0000000000", fmt.Sprintf("%010d", start)}
+	tail, offset := len(data)-end, end
+	for i := 1; i < pairs; i++ {
+		length := tail / (pairs - 1)
+		if i == pairs-1 {
+			length = len(data) - offset
+		}
+		byteRange = append(byteRange, fmt.Sprintf("%010d", offset), fmt.Sprintf("%010d", length))
+		offset += length
+	}
+	copy(data[br:], strings.Join(byteRange, " "))
 	content := append(append([]byte{}, data[:start]...), data[end:]...)
 	der := sign(content)
 	if hex.EncodedLen(len(der)) > end-start-2 {

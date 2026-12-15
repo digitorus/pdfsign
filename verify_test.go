@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/digitorus/pdfsign"
 	"github.com/digitorus/pdfsign/internal/testpki"
 	"github.com/digitorus/pdfsign/revocation"
+	"github.com/digitorus/pkcs7"
 )
 
 func TestVerify_Execute_NoFile(t *testing.T) {
@@ -438,5 +440,66 @@ func TestVerify_ByteRangeIsPopulated(t *testing.T) {
 		if br[0] != 0 || br[2] <= br[1] || br[2]+br[3] != ends[sig.SignerName] {
 			t.Errorf("%s: ByteRange = %v, want [0 a b c] with a < b and b+c = %d", sig.SignerName, br, ends[sig.SignerName])
 		}
+	}
+}
+
+// ByteRange is zero when the signature's /ByteRange was not validated, covers
+// no bytes, or has more than two ranges and so does not fit the array.
+func TestVerify_ByteRangeZeroWhenUnavailable(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	key, cert := cmsTestCertificate(t, "Byte Range signer", 206, pki.IntermediateCerts[0], pki.IntermediateKeys[0], x509.KeyUsageDigitalSignature, x509.ExtKeyUsageEmailProtection)
+	sign := func(content []byte) []byte {
+		sd, err := pkcs7.NewSignedData(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range pki.Chain() {
+			sd.AddCertificate(c)
+		}
+		if err := sd.AddSigner(cert, key, pkcs7.SignerInfoConfig{}); err != nil {
+			t.Fatal(err)
+		}
+		sd.Detach()
+		der, err := sd.Finish()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	withByteRange := func(byteRange string) []byte {
+		return regexp.MustCompile(`/ByteRange \[[^]]*\]`).ReplaceAllFunc(cmsTestPDF(t, sign), func(original []byte) []byte {
+			return append([]byte(byteRange), bytes.Repeat([]byte(" "), len(original)-len(byteRange))...)
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		data      []byte
+		wantValid bool
+	}{
+		{name: "validated with three ranges", data: cmsTestPDFWithByteRangePairs(t, "adbe.pkcs7.detached", 3, sign), wantValid: true},
+		{name: "rejected", data: withByteRange("/ByteRange [0 10 0 -20]")},
+		{name: "covers no bytes", data: withByteRange("/ByteRange [0 0 5 0]")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := pdfsign.Open(bytes.NewReader(tc.data), int64(len(tc.data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := doc.Verify().TrustedRoots(pki.RootPool())
+			if err := result.Err(); err != nil {
+				t.Fatal(err)
+			}
+			sigs := result.Signatures()
+			if len(sigs) != 1 {
+				t.Fatalf("got %d signatures, want 1", len(sigs))
+			}
+			if tc.wantValid && !sigs[0].Valid {
+				t.Errorf("Valid = false, want true (errors: %v)", sigs[0].Errors)
+			}
+			if sigs[0].ByteRange != ([4]int64{}) {
+				t.Errorf("ByteRange = %v, want zero", sigs[0].ByteRange)
+			}
+		})
 	}
 }
