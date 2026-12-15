@@ -206,9 +206,9 @@ func TestAddInitials_PreservesInlinePageAttributes(t *testing.T) {
 	}
 
 	// Capture the original page 1 attributes before any rewriting.
-	origPage, err := doc.findPage(1)
-	if err != nil {
-		t.Fatalf("findPage: %v", err)
+	origPage := doc.Reader().Page(1).V
+	if origPage.IsNull() {
+		t.Fatal("missing first page")
 	}
 	origMediaBox := origPage.Key("MediaBox")
 	if origMediaBox.Kind() != pdflib.Array {
@@ -243,9 +243,9 @@ func TestAddInitials_PreservesInlinePageAttributes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-opening signed document: %v", err)
 	}
-	newPage, err := verifyDoc.findPage(1)
-	if err != nil {
-		t.Fatalf("findPage on signed doc: %v", err)
+	newPage := verifyDoc.Reader().Page(1).V
+	if newPage.IsNull() {
+		t.Fatal("missing first page")
 	}
 
 	newMediaBox := newPage.Key("MediaBox")

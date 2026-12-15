@@ -81,7 +81,7 @@ func (context *SignContext) createVisualSignature(visible bool, pageNumber uint3
 
 	if found_pages {
 		// Find the page object by its number.
-		page, err := findPageByNumber(root.Key("Pages"), pageNumber)
+		page, err := findPageByNumber(context.PDFReader, pageNumber)
 		if err != nil {
 			return nil, err
 		}
@@ -121,9 +121,7 @@ func (context *SignContext) createVisualSignature(visible bool, pageNumber uint3
 func (context *SignContext) createIncPageUpdate(pageNumber, annot uint32) ([]byte, error) {
 	var page_buffer bytes.Buffer
 
-	// Retrieve the root object from the PDF trailer.
-	root := context.PDFReader.Trailer().Key("Root")
-	page, err := findPageByNumber(root.Key("Pages"), pageNumber)
+	page, err := findPageByNumber(context.PDFReader, pageNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -202,12 +200,15 @@ func (context *SignContext) createIncPageUpdate(pageNumber, annot uint32) ([]byt
 	return page_buffer.Bytes(), nil
 }
 
-// findPageByNumber finds a page by its number. The walk ends on a /Kids cycle.
-func findPageByNumber(pages pdf.Value, pageNumber uint32) (pdf.Value, error) {
-	page, ok := internalpdf.FindPage(pages, int(pageNumber))
-	if !ok {
+// findPageByNumber resolves a one-based page number for an annotation.
+func findPageByNumber(r *pdf.Reader, pageNumber uint32) (pdf.Value, error) {
+	page := r.Page(int(pageNumber)).V
+	if page.IsNull() {
 		return pdf.Value{}, fmt.Errorf("page number %d not found", pageNumber)
 	}
 
+	if err := internalpdf.CheckPageReference(r, page, int(pageNumber)); err != nil {
+		return pdf.Value{}, err
+	}
 	return page, nil
 }

@@ -4,7 +4,6 @@ import (
 	"crypto"
 	"encoding/asn1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,54 +14,6 @@ import (
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
-
-// maxPageTreeDepth bounds the page tree walk; a conforming tree is far
-// shallower, and a crafted /Kids cycle must not recurse without end.
-const maxPageTreeDepth = 64
-
-func findFirstPage(parent pdf.Value) (pdf.Value, error) {
-	seen := make(map[pdf.Ptr]bool)
-	seen[parent.GetPtr()] = true
-
-	return findFirstPageRec(parent, seen, 0)
-}
-
-func findFirstPageRec(parent pdf.Value, seen map[pdf.Ptr]bool, depth int) (pdf.Value, error) {
-	value_type := parent.Key("Type").String()
-	if value_type == "/Pages" {
-		if depth >= maxPageTreeDepth {
-			return parent, errors.New("could not find first page")
-		}
-
-		kids := parent.Key("Kids")
-		for i := 0; i < kids.Len(); i++ {
-			kid := kids.Index(i)
-
-			// A node written directly into the array carries the array's own
-			// pointer, so only an indirect object identifies a node.
-			if ptr := kid.GetPtr(); ptr != kids.GetPtr() {
-				if seen[ptr] {
-					continue
-				}
-
-				seen[ptr] = true
-			}
-
-			recurse_parent, recurse_err := findFirstPageRec(kid, seen, depth+1)
-			if recurse_err == nil {
-				return recurse_parent, recurse_err
-			}
-		}
-
-		return parent, errors.New("could not find first page")
-	}
-
-	if value_type == "/Page" {
-		return parent, nil
-	}
-
-	return parent, errors.New("could not find first page")
-}
 
 func pdfString(text string) (string, error) {
 	if !isASCII(text) {

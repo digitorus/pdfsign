@@ -73,9 +73,8 @@ func TestFindPageByNumberCycle(t *testing.T) {
 		"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
 		"<< /Type /Page /Parent 2 0 R >>",
 	)
-	pages := rdr.Trailer().Key("Root").Key("Pages")
 
-	page, err := findPageByNumber(pages, 1)
+	page, err := findPageByNumber(rdr, 1)
 	if err != nil {
 		t.Fatalf("findPageByNumber(1): %v", err)
 	}
@@ -84,7 +83,7 @@ func TestFindPageByNumberCycle(t *testing.T) {
 		t.Errorf("page ID = %d, want 3", got)
 	}
 
-	if _, err := findPageByNumber(pages, 2); err == nil {
+	if _, err := findPageByNumber(rdr, 2); err == nil {
 		t.Error("findPageByNumber(2): want error, got nil")
 	}
 
@@ -92,7 +91,7 @@ func TestFindPageByNumberCycle(t *testing.T) {
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
 	)
-	if _, err := findPageByNumber(selfRef.Trailer().Key("Root").Key("Pages"), 1); err == nil {
+	if _, err := findPageByNumber(selfRef, 1); err == nil {
 		t.Error("self reference: want error, got nil")
 	}
 }

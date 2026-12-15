@@ -36,7 +36,7 @@ func TestFindFirstPage(t *testing.T) {
 		return
 	}
 
-	first_page, err := findFirstPage(root.Key("Pages"))
+	first_page, err := findPageByNumber(reader, 1)
 	if err != nil {
 		if err := input_file.Close(); err != nil {
 			t.Errorf("Failed to close input_file: %v", err)
@@ -219,7 +219,7 @@ func TestFindFirstPageCycle(t *testing.T) {
 			"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
 		)
 
-		if _, err := findFirstPage(rdr.Trailer().Key("Root").Key("Pages")); err == nil {
+		if _, err := findPageByNumber(rdr, 1); err == nil {
 			t.Error("want error, got nil")
 		}
 	})
@@ -231,9 +231,9 @@ func TestFindFirstPageCycle(t *testing.T) {
 			"<< /Type /Page /Parent 2 0 R >>",
 		)
 
-		page, err := findFirstPage(rdr.Trailer().Key("Root").Key("Pages"))
+		page, err := findPageByNumber(rdr, 1)
 		if err != nil {
-			t.Fatalf("findFirstPage: %v", err)
+			t.Fatalf("findPageByNumber: %v", err)
 		}
 
 		if got := page.GetPtr().GetID(); got != 3 {

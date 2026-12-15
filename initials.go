@@ -6,6 +6,7 @@ import (
 
 	"github.com/digitorus/pdf"
 	"github.com/digitorus/pdfsign/initials"
+	internalpdf "github.com/digitorus/pdfsign/internal/pdf"
 	"github.com/digitorus/pdfsign/internal/render"
 	"github.com/digitorus/pdfsign/sign"
 )
@@ -47,8 +48,9 @@ func (d *Document) applyInitials(sb *SignBuilder) func(context *sign.SignContext
 		}
 
 		// 2. Iterate pages
-		numPages := context.PDFReader.NumPage()
-		for i := 1; i <= numPages; i++ {
+		i := 0
+		for page := range context.PDFReader.Pages() {
+			i++
 			// Check exclusions
 			excluded := false
 			for _, p := range config.ExcludePages {
@@ -61,8 +63,8 @@ func (d *Document) applyInitials(sb *SignBuilder) func(context *sign.SignContext
 				continue
 			}
 
-			pageObj, err := d.findPage(i)
-			if err != nil {
+			pageObj := page.V
+			if err := internalpdf.CheckPageReference(context.PDFReader, pageObj, i); err != nil {
 				return err
 			}
 
@@ -135,61 +137,6 @@ func (d *Document) applyInitials(sb *SignBuilder) func(context *sign.SignContext
 
 		return nil
 	}
-}
-
-// maxPageTreeDepth bounds the page tree walk; a conforming tree is far
-// shallower, and a crafted /Kids cycle must not recurse without end.
-const maxPageTreeDepth = 64
-
-func (d *Document) findPage(pageNum int) (pdf.Value, error) {
-	root := d.rdr.Trailer().Key("Root")
-	pages := root.Key("Pages")
-	visited := make(map[pdf.Ptr]bool)
-	if ptr := pages.GetPtr(); ptr != root.GetPtr() {
-		visited[ptr] = true
-	}
-	p, _, err := d.findPageRec(pages, pageNum, visited, 0)
-	if err == nil && p.IsNull() {
-		return pdf.Value{}, fmt.Errorf("page %d not found in the page tree", pageNum)
-	}
-	return p, err
-}
-
-func (d *Document) findPageRec(node pdf.Value, pageNum int, visited map[pdf.Ptr]bool, depth int) (pdf.Value, int, error) {
-	nodeType := node.Key("Type").Name()
-	if nodeType == "Page" {
-		if pageNum == 1 {
-			return node, 0, nil
-		}
-		return pdf.Value{}, pageNum - 1, nil
-	}
-
-	if nodeType == "Pages" && depth <= maxPageTreeDepth {
-		kids := node.Key("Kids")
-		if kids.Kind() == pdf.Array {
-			for i := 0; i < kids.Len(); i++ {
-				kid := kids.Index(i)
-				// A node written directly into the array carries the
-				// array's own pointer, so only an indirect object
-				// identifies a node.
-				if ptr := kid.GetPtr(); ptr != kids.GetPtr() {
-					if visited[ptr] {
-						continue
-					}
-					visited[ptr] = true
-				}
-				p, n, err := d.findPageRec(kid, pageNum, visited, depth+1)
-				if err != nil {
-					return pdf.Value{}, 0, err
-				}
-				if p.Kind() != 0 {
-					return p, 0, nil
-				}
-				pageNum = n
-			}
-		}
-	}
-	return pdf.Value{}, pageNum, nil
 }
 
 func (d *Document) addAnnotToPage(context *sign.SignContext, page pdf.Value, annotID uint32) error {

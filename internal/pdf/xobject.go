@@ -16,15 +16,10 @@ func ExtractPageAsXObject(data []byte, pageNum int) (contentStream []byte, bbox 
 		return nil, [4]float64{}, fmt.Errorf("failed to parse PDF: %w", err)
 	}
 
-	if pageNum < 1 || pageNum > r.NumPage() {
-		return nil, [4]float64{}, fmt.Errorf("page %d out of range (1-%d)", pageNum, r.NumPage())
+	page := r.Page(pageNum).V
+	if page.IsNull() {
+		return nil, [4]float64{}, fmt.Errorf("page %d out of range", pageNum)
 	}
-
-	page, ok := FindPage(r.Trailer().Key("Root").Key("Pages"), pageNum)
-	if !ok {
-		return nil, [4]float64{}, fmt.Errorf("page %d not found", pageNum)
-	}
-
 	// Get MediaBox (or CropBox if present)
 	mediaBox := page.Key("MediaBox")
 	if mediaBox.IsNull() {

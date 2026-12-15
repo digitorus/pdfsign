@@ -77,7 +77,8 @@ func TestFindPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rdr := testpdf.Reader(t, tt.objects...)
 
-			page, ok := FindPage(rdr.Trailer().Key("Root").Key("Pages"), tt.num)
+			page := rdr.Page(tt.num).V
+			ok := !page.IsNull()
 			if ok != (tt.wantID != 0) {
 				t.Fatalf("ok = %v, want %v", ok, tt.wantID != 0)
 			}
@@ -99,5 +100,27 @@ func TestExtractPageAsXObjectCycle(t *testing.T) {
 
 	if _, _, err := ExtractPageAsXObject(data, 1); err == nil {
 		t.Error("want error, got nil")
+	}
+}
+
+func TestExtractPageBeyondDeclaredCount(t *testing.T) {
+	data := testpdf.Bytes(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [3 0 R 4 0 R] >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>",
+	)
+	_, box, err := ExtractPageAsXObject(data, 2)
+	if err != nil || box[2] != 300 {
+		t.Fatalf("page 2 box %v, error %v", box, err)
+	}
+}
+
+func TestInlinePageCannotBeUpdated(t *testing.T) {
+	r := testpdf.Reader(t, "<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [<< /Type /Page >>] >>")
+	page := r.Page(1).V
+	if page.IsNull() || CheckPageReference(r, page, 1) == nil {
+		t.Fatal("expected a readable page without an independent reference")
 	}
 }

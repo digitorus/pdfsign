@@ -22,7 +22,7 @@ func buildPageTreePDF(t *testing.T, objects ...string) *Document {
 	return doc
 }
 
-// TestFindPageCycle checks that the page tree walk behind initials placement
+// TestFindPageCycle checks that the shared reader traversal
 // terminates on a crafted /Kids cycle and still finds the pages it holds.
 func TestFindPageCycle(t *testing.T) {
 	doc := buildPageTreePDF(t,
@@ -33,17 +33,14 @@ func TestFindPageCycle(t *testing.T) {
 	)
 
 	for pageNum, width := range map[int]int64{1: 100, 2: 200} {
-		page, err := doc.findPage(pageNum)
-		if err != nil {
-			t.Fatalf("findPage(%d): %v", pageNum, err)
-		}
+		page := doc.Reader().Page(pageNum).V
 		if got := page.Key("MediaBox").Index(2).Int64(); got != width {
-			t.Errorf("findPage(%d) has width %d, want %d", pageNum, got, width)
+			t.Errorf("Page(%d) has width %d, want %d", pageNum, got, width)
 		}
 	}
 
-	if page, err := doc.findPage(3); err == nil || !page.IsNull() {
-		t.Errorf("findPage(3) = %v, %v; want an error and no page", page, err)
+	if !doc.Reader().Page(3).V.IsNull() {
+		t.Error("unexpected third page")
 	}
 }
 
@@ -191,5 +188,32 @@ func TestSignPageTreeCycle(t *testing.T) {
 				t.Errorf("Write error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestInitialsUseReachablePages(t *testing.T) {
+	doc := buildPageTreePDF(t, pageTreeCatalog,
+		"<< /Type /Pages /Count 1 /Kids [3 0 R 4 0 R] >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>",
+	)
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Initials")
+	app := NewAppearance(50, 20)
+	app.Text("AB")
+	doc.AddInitials(app).ExcludePages(1)
+	doc.Sign(key, cert, pki.Chain()...)
+	var out bytes.Buffer
+	if _, err := doc.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+	signed, err := Open(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := signed.Reader().Page(2).V.Key("Annots").Len(); got != 1 {
+		t.Errorf("second page has %d annotations, want initials", got)
 	}
 }
