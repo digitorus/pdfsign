@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/digitorus/pdf"
+	"github.com/digitorus/pdfsign/internal/testpdf"
 )
 
 func TestVisualSignature(t *testing.T) {
@@ -63,5 +64,35 @@ func TestVisualSignature(t *testing.T) {
 
 	if string(visual_signature) != expected_visual_signature {
 		t.Errorf("Visual signature mismatch, expected\n%q\nbut got\n%q", expected_visual_signature, visual_signature)
+	}
+}
+
+func TestFindPageByNumberCycle(t *testing.T) {
+	rdr := testpdf.Reader(t,
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+	)
+	pages := rdr.Trailer().Key("Root").Key("Pages")
+
+	page, err := findPageByNumber(pages, 1)
+	if err != nil {
+		t.Fatalf("findPageByNumber(1): %v", err)
+	}
+
+	if got := page.GetPtr().GetID(); got != 3 {
+		t.Errorf("page ID = %d, want 3", got)
+	}
+
+	if _, err := findPageByNumber(pages, 2); err == nil {
+		t.Error("findPageByNumber(2): want error, got nil")
+	}
+
+	selfRef := testpdf.Reader(t,
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
+	)
+	if _, err := findPageByNumber(selfRef.Trailer().Key("Root").Key("Pages"), 1); err == nil {
+		t.Error("self reference: want error, got nil")
 	}
 }

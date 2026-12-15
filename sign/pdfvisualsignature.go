@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/digitorus/pdf"
+	internalpdf "github.com/digitorus/pdfsign/internal/pdf"
 )
 
 // Define annotation flag constants.
@@ -201,35 +202,12 @@ func (context *SignContext) createIncPageUpdate(pageNumber, annot uint32) ([]byt
 	return page_buffer.Bytes(), nil
 }
 
-// Helper function to find a page by its number
+// findPageByNumber finds a page by its number. The walk ends on a /Kids cycle.
 func findPageByNumber(pages pdf.Value, pageNumber uint32) (pdf.Value, error) {
-	page, remaining, err := findPageByNumberRec(pages, pageNumber)
-	if err != nil {
-		return pdf.Value{}, err
-	}
-	if remaining != 0 {
+	page, ok := internalpdf.FindPage(pages, int(pageNumber))
+	if !ok {
 		return pdf.Value{}, fmt.Errorf("page number %d not found", pageNumber)
 	}
-	return page, nil
-}
 
-// Internal recursive helper that returns the found page and the remaining page number to find.
-func findPageByNumberRec(pages pdf.Value, pageNumber uint32) (pdf.Value, uint32, error) {
-	if pages.Key("Type").Name() == "Pages" {
-		kids := pages.Key("Kids")
-		for i := 0; i < kids.Len(); i++ {
-			page, remaining, err := findPageByNumberRec(kids.Index(i), pageNumber)
-			if err == nil && remaining == 0 {
-				return page, 0, nil
-			}
-			pageNumber = remaining
-		}
-		return pdf.Value{}, pageNumber, fmt.Errorf("page number %d not found", pageNumber)
-	} else if pages.Key("Type").Name() == "Page" {
-		if pageNumber == 1 {
-			return pages, 0, nil
-		}
-		return pdf.Value{}, pageNumber - 1, nil
-	}
-	return pdf.Value{}, pageNumber, fmt.Errorf("page number %d not found", pageNumber)
+	return page, nil
 }
