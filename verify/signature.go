@@ -43,6 +43,11 @@ func verifyDocumentSignature(v pdf.Value, current *pdf.Reader, file io.ReaderAt,
 		return signer, revision, nil
 	}
 
+	if ranges, total, err := checkedByteRange(v, fileSize); err == nil && total > 0 {
+		for _, r := range ranges {
+			signer.byteRange = append(signer.byteRange, r.offset, r.length)
+		}
+	}
 	signer.Name = v.Key("Name").Text()
 	signer.Reason = v.Key("Reason").Text()
 	signer.Location = v.Key("Location").Text()
