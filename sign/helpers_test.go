@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/digitorus/pdf"
+	"github.com/digitorus/pdfsign/internal/testpdf"
 )
 
 func TestFindFirstPage(t *testing.T) {
@@ -209,4 +210,34 @@ func loadHelpersTestPDF() (*os.File, *pdf.Reader) {
 	}
 
 	return input_file, rdr
+}
+
+func TestFindFirstPageCycle(t *testing.T) {
+	t.Run("self reference", func(t *testing.T) {
+		rdr := testpdf.Reader(t,
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
+		)
+
+		if _, err := findFirstPage(rdr.Trailer().Key("Root").Key("Pages")); err == nil {
+			t.Error("want error, got nil")
+		}
+	})
+
+	t.Run("cycle then page", func(t *testing.T) {
+		rdr := testpdf.Reader(t,
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+			"<< /Type /Page /Parent 2 0 R >>",
+		)
+
+		page, err := findFirstPage(rdr.Trailer().Key("Root").Key("Pages"))
+		if err != nil {
+			t.Fatalf("findFirstPage: %v", err)
+		}
+
+		if got := page.GetPtr().GetID(); got != 3 {
+			t.Errorf("page ID = %d, want 3", got)
+		}
+	})
 }

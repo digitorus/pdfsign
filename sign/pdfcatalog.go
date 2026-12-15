@@ -208,6 +208,25 @@ func (context *SignContext) writePerms(w io.Writer, perms pdf.Value, key string)
 // re-encoded on the way out: a copied value that contains a delimiter must not
 // be able to end its own token and continue as catalog structure.
 func (context *SignContext) serializeCatalogEntry(w io.Writer, rootObjId uint32, value pdf.Value) error {
+	return context.serializeCatalogValue(w, rootObjId, value, &catalogWalk{}, 0)
+}
+
+// maxCatalogDepth and maxCatalogValues bound the copy of one entry. A value that carries the pointer of the object
+// being rewritten is taken as a direct value, because that is what a direct value inside the object looks like.
+// A reference from the object to itself looks the same, for example /Title 4 0 R inside object 4, and would be
+// expanded again and again. The depth bound stops a chain, and the count stops a fan-out, where each level lists
+// the object twice. A conforming direct value is far smaller than both.
+const (
+	maxCatalogDepth  = 64
+	maxCatalogValues = 1 << 16
+)
+
+// catalogWalk counts the values that one call of serializeCatalogEntry has written.
+type catalogWalk struct {
+	values int
+}
+
+func (context *SignContext) serializeCatalogValue(w io.Writer, rootObjId uint32, value pdf.Value, walk *catalogWalk, depth int) error {
 	if ptr := value.GetPtr(); ptr.GetID() > 0 && ptr.GetID() != rootObjId {
 		// Indirect object
 		_, _ = fmt.Fprintf(w, "%d %d R", ptr.GetID(), ptr.GetGen())
@@ -215,6 +234,11 @@ func (context *SignContext) serializeCatalogEntry(w io.Writer, rootObjId uint32,
 	}
 
 	// Direct object
+	walk.values++
+	if depth > maxCatalogDepth || walk.values > maxCatalogValues {
+		return errors.New("catalog entry: too deeply nested or too large, it may refer to itself")
+	}
+
 	switch value.Kind() {
 	case pdf.String:
 		_, _ = io.WriteString(w, pdfLiteralString(value.RawString()))
@@ -239,7 +263,7 @@ func (context *SignContext) serializeCatalogEntry(w io.Writer, rootObjId uint32,
 				_, _ = fmt.Fprint(w, " ") // Space between items
 			}
 			_, _ = fmt.Fprintf(w, "%s ", pdfName(key))
-			if err := context.serializeCatalogEntry(w, rootObjId, value.Key(key)); err != nil {
+			if err := context.serializeCatalogValue(w, rootObjId, value.Key(key), walk, depth+1); err != nil {
 				return err
 			}
 		}
@@ -250,7 +274,7 @@ func (context *SignContext) serializeCatalogEntry(w io.Writer, rootObjId uint32,
 			if idx > 0 {
 				_, _ = fmt.Fprint(w, " ") // Space between items
 			}
-			if err := context.serializeCatalogEntry(w, rootObjId, value.Index(idx)); err != nil {
+			if err := context.serializeCatalogValue(w, rootObjId, value.Index(idx), walk, depth+1); err != nil {
 				return err
 			}
 		}

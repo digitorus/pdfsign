@@ -46,7 +46,15 @@ type SignData struct {
 
 	// Updates contains raw byte updates for existing PDF objects.
 	// The key is the object ID, use it with SignContext.UpdateObject.
+	// The fluent API has no replacement for raw updates; Document.SetInfo
+	// covers the document information dictionary.
 	Updates map[uint32][]byte
+
+	// Info sets entries of the document information dictionary (/Info), such
+	// as Title, Author or Keywords, in the signed revision. Other entries keep
+	// their value. The document needs an indirect /Info dictionary in its
+	// trailer, and its object must not be in Updates.
+	Info map[string]string
 
 	// PreSignCallback is called before the signature object is written.
 	// It allows adding additional objects (e.g., initials) using the SignContext.
