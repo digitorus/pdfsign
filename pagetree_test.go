@@ -2,10 +2,12 @@ package pdfsign
 
 import (
 	"bytes"
+	"io"
 	"sort"
 	"testing"
 
 	"github.com/digitorus/pdfsign/internal/testpdf"
+	"github.com/digitorus/pdfsign/internal/testpki"
 )
 
 // buildPageTreePDF opens a document built from the given objects, numbered
@@ -129,4 +131,65 @@ func TestOpenPageTreeCycle(t *testing.T) {
 			t.Errorf("fonts = %v, want [Helvetica]", names)
 		}
 	})
+}
+
+// TestSignPageTreeCycle checks that a visible signature on a document with a
+// crafted /Kids cycle ends instead of overflowing the stack. A stack overflow
+// is fatal and cannot be recovered.
+func TestSignPageTreeCycle(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Cycle Tester")
+
+	tests := []struct {
+		name    string
+		objects []string
+		page    int
+		wantErr bool
+	}{
+		{
+			name: "self reference",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R] >>",
+			},
+			page:    1,
+			wantErr: true,
+		},
+		{
+			name: "cycle before the page",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+			},
+			page: 1,
+		},
+		{
+			name: "page after the cycle is not reachable twice",
+			objects: []string{
+				pageTreeCatalog,
+				"<< /Type /Pages /Count 1 /Kids [2 0 R 3 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+			},
+			page:    2,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := buildPageTreePDF(t, tt.objects...)
+
+			appearance := NewAppearance(100, 50)
+			appearance.Text("JD")
+			doc.Sign(key, cert).Reason("Test").Appearance(appearance, 10, 10).Page(tt.page)
+
+			_, err := doc.Write(io.Discard)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Write error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
 }
