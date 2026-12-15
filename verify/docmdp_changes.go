@@ -575,7 +575,12 @@ func (c *changeChecker) field(id uint32, old, cur pdf.Value) error {
 			} else if !c.p.formFilling {
 				return c.violation("changes the value of field %d", id)
 			}
-		case "AP", "AS", "I", "DA", "MK", "Ff", "F":
+		case "F":
+			// A merged field/widget stores annotation flags on the field.
+			if !c.p.annotations || old.Key("Subtype").Name() != "Widget" {
+				return c.violation("changes the entry /F of field %d", id)
+			}
+		case "AP", "AS", "I", "DA", "MK", "Ff":
 			if !c.p.formFilling {
 				return c.violation("changes the entry /%s of field %d", key, id)
 			}
@@ -600,7 +605,7 @@ func (c *changeChecker) annotation(id uint32, old, cur pdf.Value) error {
 			continue
 		}
 		switch key {
-		case "AP", "AS", "MK", "DA", "F":
+		case "AP", "AS", "MK", "DA":
 			if !c.p.formFilling {
 				return c.violation("changes the entry /%s of widget %d", key, id)
 			}
