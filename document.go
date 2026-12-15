@@ -54,6 +54,7 @@ type Document struct {
 	pendingSigns    []*SignBuilder
 	pendingInitials *InitialsConfig
 	pendingFields   map[string]any
+	pendingInfo     map[string]string
 
 	// Document settings
 	compliance    Compliance

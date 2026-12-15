@@ -34,7 +34,8 @@ const (
 
 // SignFile signs a PDF file.
 //
-// Deprecated: Use pdf.OpenFile() and doc.Sign() instead.
+// Deprecated: Use pdf.OpenFile() and doc.Sign() instead. SignData.Updates has
+// no fluent replacement; Document.SetInfo covers the /Info dictionary.
 func SignFile(input string, output string, sign_data SignData) error {
 	input_file, err := os.Open(input)
 	if err != nil {
@@ -72,7 +73,8 @@ func SignFile(input string, output string, sign_data SignData) error {
 // SignWithData signs a PDF document using the provided signature data.
 // It performs a single incremental update.
 //
-// Deprecated: Use pdf.OpenFile() and doc.Sign() instead.
+// Deprecated: Use pdf.OpenFile() and doc.Sign() instead. SignData.Updates has
+// no fluent replacement; Document.SetInfo covers the /Info dictionary.
 func SignWithData(input io.ReadSeeker, output io.Writer, rdr *pdf.Reader, size int64, sign_data SignData) error {
 	if sign_data.Signature.Info.Date.IsZero() {
 		sign_data.Signature.Info.Date = time.Now()
@@ -103,7 +105,8 @@ func SignWithData(input io.ReadSeeker, output io.Writer, rdr *pdf.Reader, size i
 	return nil
 }
 
-// Deprecated: Use pdf.OpenFile() and doc.Sign() instead.
+// Deprecated: Use pdf.OpenFile() and doc.Sign() instead. SignData.Updates has
+// no fluent replacement; Document.SetInfo covers the /Info dictionary.
 func Sign(input io.ReadSeeker, output io.Writer, rdr *pdf.Reader, size int64, sign_data SignData) error {
 	return SignWithData(input, output, rdr, size, sign_data)
 }
@@ -472,6 +475,10 @@ func (context *SignContext) addSignatureObject() error {
 		if err := context.UpdateObject(id, content); err != nil {
 			return fmt.Errorf("failed to apply generic update for object %d: %w", id, err)
 		}
+	}
+
+	if err := context.applyInfoUpdate(); err != nil {
+		return fmt.Errorf("failed to update the document information: %w", err)
 	}
 
 	// Write the new signature object
