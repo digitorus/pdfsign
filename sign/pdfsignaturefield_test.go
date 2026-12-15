@@ -181,8 +181,15 @@ func TestSignExistingFieldCertification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s", err.Error())
 	}
-	if !bytes.Contains(signed, []byte("/DocMDP")) {
-		t.Error("certified document has no /DocMDP entry")
+	rdr, err := pdf.NewReader(bytes.NewReader(signed), int64(len(signed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := rdr.Trailer().Key("Root")
+	certification := root.Key("Perms").Key("DocMDP")
+	value := root.Key("AcroForm").Key("Fields").Index(0).Key("V")
+	if certification.IsNull() || certification.GetPtr() != value.GetPtr() {
+		t.Error("catalog /Perms /DocMDP must reference the signature in Signature1")
 	}
 
 	// A second signature may still fill the other field under this permission level.

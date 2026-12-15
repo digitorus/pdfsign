@@ -111,3 +111,45 @@ func TestExistingFieldRejectsUnsupportedConstraints(t *testing.T) {
 		})
 	}
 }
+
+func TestExistingFieldInheritedName(t *testing.T) {
+	for _, tc := range []struct {
+		name, kids string
+		ambiguous  bool
+	}{
+		{"one terminal", "[5 0 R]", false},
+		{"two terminals", "[5 0 R 6 0 R]", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := &SignContext{PDFReader: testpdf.Reader(t,
+				"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+				"<< /T (approval) /Kids "+tc.kids+" >>",
+				"<< /FT /Sig /Parent 4 0 R /Subtype /Widget /AP << /N 7 0 R >> >>",
+				"<< /FT /Sig /Parent 4 0 R >>",
+				"<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 0 >>\nstream\n\nendstream",
+			)}
+			field, err := ctx.findSignatureField("approval")
+			if tc.ambiguous {
+				if err == nil || !strings.Contains(err.Error(), "ambiguous") {
+					t.Fatalf("expected ambiguity error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if field.GetPtr().GetID() != 5 {
+				t.Fatalf("selected object %d, want 5", field.GetPtr().GetID())
+			}
+			update, err := ctx.createFilledSignatureField(field)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(update), "/N 7 0 R") {
+				t.Errorf("appearance reference lost: %s", update)
+			}
+		})
+	}
+}

@@ -319,3 +319,22 @@ func TestExistingFieldOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestExistingFieldConflictingUpdate(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Alice")
+	doc, err := OpenFile("testfiles/fields/signature_fields.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.SetField("Signature1", "pending"); err != nil {
+		t.Fatal(err)
+	}
+	doc.Sign(key, cert, pki.Chain()...).Field("Signature1")
+	var out bytes.Buffer
+	if _, err := doc.Write(&out); err == nil || !strings.Contains(err.Error(), "conflicting") || out.Len() != 0 {
+		t.Fatalf("conflicting field update: Write returned %v and wrote %d bytes", err, out.Len())
+	}
+}
