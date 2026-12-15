@@ -227,10 +227,9 @@ if _, err := doc.Write(output); err != nil {
 }
 ```
 
-With the `sign` package, set `SignData.FieldName`.
-
-Only the signature value is written to the field. Field-level `/Lock` and `/SV` (seed value)
-constraints are not applied or checked.
+The field determines its page. Omit `Page` and `Appearance` when using `Field`.
+`Write` rejects empty names, already signed fields and fields with unsupported
+`/Lock` or `/SV` (seed value) constraints.
 
 ### Signature Extraction
 

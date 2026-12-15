@@ -8,13 +8,14 @@ import (
 	"github.com/digitorus/pdfsign/internal/acroform"
 )
 
-// fillSignatureField points the existing signature field named by
-// SignData.FieldName at the new signature dictionary. The field is rewritten
+// fillSignatureField points the existing signature field selected for this request
+// at the new signature dictionary. The field is rewritten
 // in the incremental update with all of its entries kept and /V added. Its
 // widgets already sit in the page /Annots, so neither they nor the page are
 // touched, and the field stays where it is in the AcroForm field tree.
 func (context *SignContext) fillSignatureField() error {
-	field, err := context.findSignatureField(context.SignData.FieldName)
+	name := acroform.Target(context.SignData.Context)
+	field, err := context.findSignatureField(name)
 	if err != nil {
 		return err
 	}
@@ -26,7 +27,7 @@ func (context *SignContext) fillSignatureField() error {
 
 	fieldObjId := field.GetPtr().GetID()
 	if err := context.UpdateObject(fieldObjId, update); err != nil {
-		return fmt.Errorf("failed to update signature field %q: %w", context.SignData.FieldName, err)
+		return fmt.Errorf("failed to update signature field %q: %w", name, err)
 	}
 	context.VisualSignData.objectId = fieldObjId
 
@@ -56,6 +57,12 @@ func (context *SignContext) findSignatureField(name string) (pdf.Value, error) {
 		return pdf.Value{}, fmt.Errorf("signature field %q is already signed", name)
 	case !field.Indirect:
 		return pdf.Value{}, fmt.Errorf("signature field %q is a direct object and cannot be updated incrementally", name)
+	}
+
+	for _, key := range []string{"Lock", "SV"} {
+		if !field.Dict.Key(key).IsNull() {
+			return pdf.Value{}, fmt.Errorf("signature field %q has unsupported /%s constraints", name, key)
+		}
 	}
 
 	if field.Dict.GetPtr().GetGen() != 0 {

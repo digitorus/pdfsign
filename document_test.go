@@ -1,9 +1,11 @@
 package pdfsign
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/x509"
 	"os"
+	"strings"
 	"testing"
 
 	pdflib "github.com/digitorus/pdf"
@@ -133,7 +135,7 @@ func TestWrite_SignExistingFields(t *testing.T) {
 		t.Fatalf("OpenFile: %v", err)
 	}
 
-	doc.Sign(keyAlice, certAlice, pki.Chain()...).Format(PAdES_B).Field("Signature1")
+	doc.Sign(keyAlice, certAlice, pki.Chain()...).Format(PAdES_B).Field("Signature1").Context(t.Context())
 	doc.Sign(keyBob, certBob, pki.Chain()...).Format(PAdES_B).Field("parent.child")
 
 	outPath := t.TempDir() + "/fields.pdf"
@@ -288,5 +290,32 @@ func TestDocument_SimpleMethods(t *testing.T) {
 	_, err := OpenFile("non_existent_file.pdf")
 	if err == nil {
 		t.Error("Expected error opening non-existent file")
+	}
+}
+
+func TestExistingFieldOptions(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Alice")
+	for _, tc := range []struct {
+		name, want string
+		configure  func(*SignBuilder)
+	}{
+		{"empty", "must not be empty", func(b *SignBuilder) { b.Field("") }},
+		{"page first", "Page cannot", func(b *SignBuilder) { b.Page(1).Field("Signature1") }},
+		{"page last", "Page cannot", func(b *SignBuilder) { b.Field("Signature1").Page(1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := OpenFile("testfiles/fields/signature_fields.pdf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.configure(doc.Sign(key, cert, pki.Chain()...))
+			var out bytes.Buffer
+			if _, err := doc.Write(&out); err == nil || !strings.Contains(err.Error(), tc.want) || out.Len() != 0 {
+				t.Fatalf("Write returned %v and wrote %d bytes", err, out.Len())
+			}
+		})
 	}
 }

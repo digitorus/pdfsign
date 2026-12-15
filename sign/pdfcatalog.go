@@ -8,6 +8,8 @@ import (
 	"strconv"
 
 	"github.com/digitorus/pdf"
+
+	"github.com/digitorus/pdfsign/internal/acroform"
 )
 
 func (context *SignContext) createCatalog() ([]byte, error) {
@@ -64,7 +66,7 @@ func (context *SignContext) createCatalog() ([]byte, error) {
 
 	// Filling an existing field does not change the form tree. Preserve its
 	// dictionary, including resources, defaults and indirect field arrays.
-	if context.SignData.FieldName != "" {
+	if acroform.Target(context.SignData.Context) != "" {
 		catalog_buffer.WriteString("  /AcroForm <<\n")
 		form := root.Key("AcroForm")
 		for _, key := range form.Keys() {

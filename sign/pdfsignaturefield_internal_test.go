@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/digitorus/pdfsign/internal/acroform"
 	"github.com/digitorus/pdfsign/internal/testpdf"
 )
 
@@ -19,7 +20,7 @@ func TestExistingFieldInlineAndNull(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objects := append([]string{"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields " + tc.fields + " /DA (/Helv 12 Tf) /NeedAppearances true >> >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"}, tc.objects...)
-			ctx := &SignContext{PDFReader: testpdf.Reader(t, objects...), SignData: SignData{FieldName: "sig"}}
+			ctx := &SignContext{PDFReader: testpdf.Reader(t, objects...), SignData: SignData{Context: acroform.WithTarget(t.Context(), "sig")}}
 			field, err := ctx.findSignatureField("sig")
 			if tc.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "direct object") {
@@ -70,7 +71,7 @@ func TestExistingFieldKeepsIndirectAcroForm(t *testing.T) {
 			}
 			ctx := &SignContext{
 				PDFReader: testpdf.Reader(t, objects...),
-				SignData:  SignData{FieldName: "sig", Signature: SignDataSignature{CertType: tc.certType}},
+				SignData:  SignData{Context: acroform.WithTarget(t.Context(), "sig"), Signature: SignDataSignature{CertType: tc.certType}},
 			}
 			if _, err := ctx.findSignatureField("sig"); err != nil {
 				t.Fatal(err)
@@ -90,6 +91,22 @@ func TestExistingFieldKeepsIndirectAcroForm(t *testing.T) {
 			}
 			if strings.Contains(got, "/AcroForm 4 0 R") {
 				t.Errorf("AcroForm should be rewritten inline: %s", got)
+			}
+		})
+	}
+}
+
+func TestExistingFieldRejectsUnsupportedConstraints(t *testing.T) {
+	for _, key := range []string{"Lock", "SV"} {
+		t.Run(key, func(t *testing.T) {
+			ctx := &SignContext{PDFReader: testpdf.Reader(t,
+				"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+				"<< /FT /Sig /T (approval) /"+key+" << >> >>",
+			)}
+			if _, err := ctx.findSignatureField("approval"); err == nil || !strings.Contains(err.Error(), "/"+key) {
+				t.Fatalf("want /%s rejection, got %v", key, err)
 			}
 		})
 	}

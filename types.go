@@ -242,7 +242,8 @@ type SignBuilder struct {
 	format          Format
 	appearance      *Appearance
 	appPage         int
-	fieldName       string
+	fieldName       *string
+	pageSet         bool
 	appX, appY      float64
 	tsa             string
 	tsaUser         string
@@ -350,6 +351,7 @@ func (b *SignBuilder) Appearance(a *Appearance, x, y float64) *SignBuilder {
 // appearance configured via Appearance is placed on. Defaults to 1 if not
 // called. Can be chained before or after Appearance.
 func (b *SignBuilder) Page(page int) *SignBuilder {
+	b.pageSet = true
 	b.appPage = page
 	return b
 }
@@ -357,9 +359,9 @@ func (b *SignBuilder) Page(page int) *SignBuilder {
 // Field signs the existing, unsigned signature field with the given fully
 // qualified name, such as "Signature1" or "parent.child", instead of adding a
 // new one. The field keeps its own widgets, so Field cannot be combined with
-// Appearance.
+// Appearance or Page. Write rejects empty names and fields with /Lock or /SV.
 func (b *SignBuilder) Field(name string) *SignBuilder {
-	b.fieldName = name
+	b.fieldName = &name
 	return b
 }
 

@@ -40,7 +40,7 @@ func existingFieldSignData(t *testing.T, fieldName string) sign.SignData {
 		Signer:          pkey,
 		Certificate:     cert,
 		SubFilter:       sign.SubFilterETSICAdESDetached,
-		FieldName:       fieldName,
+		Context:         acroform.WithTarget(t.Context(), fieldName),
 	}
 }
 
@@ -110,7 +110,7 @@ func verifyFile(t *testing.T, filePath string) {
 	defer func() { _ = file.Close() }()
 
 	// Keep the source fixture identifiable by the external-validation workflow.
-	verifySignedFile(t, file, "signature_fields_"+filepath.Base(filePath))
+	verifySignedFile(t, file, "signature_fields_"+strings.ReplaceAll(t.Name(), "/", "_")+"_"+filepath.Base(filePath))
 }
 
 func TestSignExistingField(t *testing.T) {

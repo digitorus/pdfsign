@@ -232,7 +232,7 @@ func (context *SignContext) validateSignData() error {
 		return err
 	}
 
-	if context.SignData.FieldName != "" && context.SignData.Appearance.Visible {
+	if acroform.Target(context.SignData.Context) != "" && context.SignData.Appearance.Visible {
 		return errors.New("a visible appearance cannot be set when signing an existing field: the field keeps its own widgets")
 	}
 
@@ -488,7 +488,7 @@ func (context *SignContext) addSignatureObject() error {
 }
 
 func (context *SignContext) handleVisualSignature() error {
-	if context.SignData.FieldName != "" {
+	if acroform.Target(context.SignData.Context) != "" {
 		return context.fillSignatureField()
 	}
 
