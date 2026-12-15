@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/digitorus/pdf"
+	internalpdf "github.com/digitorus/pdfsign/internal/pdf"
 )
 
 // Define annotation flag constants.
@@ -80,7 +81,7 @@ func (context *SignContext) createVisualSignature(visible bool, pageNumber uint3
 
 	if found_pages {
 		// Find the page object by its number.
-		page, err := findPageByNumber(root.Key("Pages"), pageNumber)
+		page, err := findPageByNumber(context.PDFReader, pageNumber)
 		if err != nil {
 			return nil, err
 		}
@@ -120,9 +121,7 @@ func (context *SignContext) createVisualSignature(visible bool, pageNumber uint3
 func (context *SignContext) createIncPageUpdate(pageNumber, annot uint32) ([]byte, error) {
 	var page_buffer bytes.Buffer
 
-	// Retrieve the root object from the PDF trailer.
-	root := context.PDFReader.Trailer().Key("Root")
-	page, err := findPageByNumber(root.Key("Pages"), pageNumber)
+	page, err := findPageByNumber(context.PDFReader, pageNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -201,35 +200,15 @@ func (context *SignContext) createIncPageUpdate(pageNumber, annot uint32) ([]byt
 	return page_buffer.Bytes(), nil
 }
 
-// Helper function to find a page by its number
-func findPageByNumber(pages pdf.Value, pageNumber uint32) (pdf.Value, error) {
-	page, remaining, err := findPageByNumberRec(pages, pageNumber)
-	if err != nil {
-		return pdf.Value{}, err
-	}
-	if remaining != 0 {
+// findPageByNumber resolves a one-based page number for an annotation.
+func findPageByNumber(r *pdf.Reader, pageNumber uint32) (pdf.Value, error) {
+	page := r.Page(int(pageNumber)).V
+	if page.IsNull() {
 		return pdf.Value{}, fmt.Errorf("page number %d not found", pageNumber)
 	}
-	return page, nil
-}
 
-// Internal recursive helper that returns the found page and the remaining page number to find.
-func findPageByNumberRec(pages pdf.Value, pageNumber uint32) (pdf.Value, uint32, error) {
-	if pages.Key("Type").Name() == "Pages" {
-		kids := pages.Key("Kids")
-		for i := 0; i < kids.Len(); i++ {
-			page, remaining, err := findPageByNumberRec(kids.Index(i), pageNumber)
-			if err == nil && remaining == 0 {
-				return page, 0, nil
-			}
-			pageNumber = remaining
-		}
-		return pdf.Value{}, pageNumber, fmt.Errorf("page number %d not found", pageNumber)
-	} else if pages.Key("Type").Name() == "Page" {
-		if pageNumber == 1 {
-			return pages, 0, nil
-		}
-		return pdf.Value{}, pageNumber - 1, nil
+	if err := internalpdf.CheckPageReference(r, page, int(pageNumber)); err != nil {
+		return pdf.Value{}, err
 	}
-	return pdf.Value{}, pageNumber, fmt.Errorf("page number %d not found", pageNumber)
+	return page, nil
 }

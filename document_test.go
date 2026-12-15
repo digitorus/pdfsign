@@ -1,9 +1,11 @@
 package pdfsign
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/x509"
 	"os"
+	"strings"
 	"testing"
 
 	pdflib "github.com/digitorus/pdf"
@@ -117,6 +119,66 @@ func TestWrite_MultipleStagedSignatures(t *testing.T) {
 	}
 }
 
+// TestWrite_SignExistingFields signs the existing signature fields of a
+// document one after another through the fluent API: each signature lands in
+// the field it names and no new field is added.
+func TestWrite_SignExistingFields(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+
+	keyAlice, certAlice := pki.IssueLeaf("Alice")
+	keyBob, certBob := pki.IssueLeaf("Bob")
+
+	doc, err := OpenFile("testfiles/fields/signature_fields.pdf")
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+
+	doc.Sign(keyAlice, certAlice, pki.Chain()...).Format(PAdES_B).Field("Signature1").Context(t.Context())
+	doc.Sign(keyBob, certBob, pki.Chain()...).Format(PAdES_B).Field("parent.child")
+
+	outPath := t.TempDir() + "/fields.pdf"
+	out, err := os.Create(outPath)
+	if err != nil {
+		t.Fatalf("failed to create output file: %v", err)
+	}
+	if _, err := doc.Write(out); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatalf("close output: %v", err)
+	}
+
+	signedDoc, err := OpenFile(outPath)
+	if err != nil {
+		t.Fatalf("re-opening signed document: %v", err)
+	}
+
+	vr := signedDoc.Verify().TrustSelfSigned(true)
+	if err := vr.Err(); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if vr.Count() != 2 {
+		t.Fatalf("expected 2 signatures, got %d", vr.Count())
+	}
+	for _, sig := range vr.Signatures() {
+		if !sig.Valid {
+			t.Errorf("signature %s invalid: %v", sig.SignerName, sig.Errors)
+		}
+	}
+
+	var signatureFields []string
+	for _, field := range signedDoc.FormFields() {
+		if field.Type == "Sig" {
+			signatureFields = append(signatureFields, field.Name)
+		}
+	}
+	if len(signatureFields) != 2 || signatureFields[0] != "Signature1" || signatureFields[1] != "parent.child" {
+		t.Errorf("expected signature fields [Signature1 parent.child], got %v", signatureFields)
+	}
+}
+
 // TestAddInitials_PreservesInlinePageAttributes is a regression test for a
 // bug in addAnnotToPage where inline (non-indirect) page attributes -
 // Resources, Rotate, and each element of MediaBox/CropBox - were corrupted
@@ -144,9 +206,9 @@ func TestAddInitials_PreservesInlinePageAttributes(t *testing.T) {
 	}
 
 	// Capture the original page 1 attributes before any rewriting.
-	origPage, err := doc.findPage(1)
-	if err != nil {
-		t.Fatalf("findPage: %v", err)
+	origPage := doc.Reader().Page(1).V
+	if origPage.IsNull() {
+		t.Fatal("missing first page")
 	}
 	origMediaBox := origPage.Key("MediaBox")
 	if origMediaBox.Kind() != pdflib.Array {
@@ -181,9 +243,9 @@ func TestAddInitials_PreservesInlinePageAttributes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-opening signed document: %v", err)
 	}
-	newPage, err := verifyDoc.findPage(1)
-	if err != nil {
-		t.Fatalf("findPage on signed doc: %v", err)
+	newPage := verifyDoc.Reader().Page(1).V
+	if newPage.IsNull() {
+		t.Fatal("missing first page")
 	}
 
 	newMediaBox := newPage.Key("MediaBox")
@@ -228,5 +290,51 @@ func TestDocument_SimpleMethods(t *testing.T) {
 	_, err := OpenFile("non_existent_file.pdf")
 	if err == nil {
 		t.Error("Expected error opening non-existent file")
+	}
+}
+
+func TestExistingFieldOptions(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Alice")
+	for _, tc := range []struct {
+		name, want string
+		configure  func(*SignBuilder)
+	}{
+		{"empty", "must not be empty", func(b *SignBuilder) { b.Field("") }},
+		{"page first", "Page cannot", func(b *SignBuilder) { b.Page(1).Field("Signature1") }},
+		{"page last", "Page cannot", func(b *SignBuilder) { b.Field("Signature1").Page(1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := OpenFile("testfiles/fields/signature_fields.pdf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.configure(doc.Sign(key, cert, pki.Chain()...))
+			var out bytes.Buffer
+			if _, err := doc.Write(&out); err == nil || !strings.Contains(err.Error(), tc.want) || out.Len() != 0 {
+				t.Fatalf("Write returned %v and wrote %d bytes", err, out.Len())
+			}
+		})
+	}
+}
+
+func TestExistingFieldConflictingUpdate(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Alice")
+	doc, err := OpenFile("testfiles/fields/signature_fields.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.SetField("Signature1", "pending"); err != nil {
+		t.Fatal(err)
+	}
+	doc.Sign(key, cert, pki.Chain()...).Field("Signature1")
+	var out bytes.Buffer
+	if _, err := doc.Write(&out); err == nil || !strings.Contains(err.Error(), "conflicting") || out.Len() != 0 {
+		t.Fatalf("conflicting field update: Write returned %v and wrote %d bytes", err, out.Len())
 	}
 }

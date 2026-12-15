@@ -53,64 +53,13 @@ func ScanFonts(r *pdflib.Reader) ([]FontInfo, error) {
 		}
 	}
 
-	// 2. Walk the page tree once (local resources)
-	pages := root.Key("Pages")
-	seen := make(map[pdflib.Ptr]bool)
-	if ptr := pages.GetPtr(); ptr != root.GetPtr() {
-		seen[ptr] = true
-	}
-	walkPages(pages, seen, 0, func(page pdflib.Value) {
-		fonts := page.Key("Resources").Key("Font")
+	for page := range r.Pages() {
+		fonts := page.V.Key("Resources").Key("Font")
 		for _, name := range fonts.Keys() {
 			processFont(fonts.Key(name))
 		}
-	})
-
-	return found, nil
-}
-
-// maxPageTreeDepth bounds the page tree walk; a conforming tree is far
-// shallower.
-const maxPageTreeDepth = 64
-
-// walkPages calls fn for each page under node. It ignores /Count, which the
-// file states, and walks each indirect node and /Kids array once, so a
-// crafted tree can neither loop nor make it walk pages that aren't there.
-func walkPages(node pdflib.Value, seen map[pdflib.Ptr]bool, depth int, fn func(pdflib.Value)) {
-	switch node.Key("Type").Name() {
-	case "Page":
-		fn(node)
-	case "Pages":
-		if depth > maxPageTreeDepth {
-			return
-		}
-		kids := node.Key("Kids")
-		// An indirect /Kids array may be shared by many nodes: walk it once.
-		if ptr := kids.GetPtr(); ptr != node.GetPtr() {
-			if seen[ptr] {
-				return
-			}
-			seen[ptr] = true
-		}
-		for i := 0; i < kids.Len(); i++ {
-			kid := kids.Index(i)
-			// A node written directly into the array, or a reference back
-			// to the array's container, carries the array's own pointer:
-			// it is taken as a page but never descended into.
-			ptr := kid.GetPtr()
-			if ptr == kids.GetPtr() {
-				if kid.Key("Type").Name() == "Page" {
-					fn(kid)
-				}
-				continue
-			}
-			if seen[ptr] {
-				continue
-			}
-			seen[ptr] = true
-			walkPages(kid, seen, depth+1, fn)
-		}
 	}
+	return found, nil
 }
 
 // ResolveFontName gets the BaseFont name from a font object ID

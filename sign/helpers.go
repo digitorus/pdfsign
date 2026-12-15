@@ -4,7 +4,6 @@ import (
 	"crypto"
 	"encoding/asn1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,27 +14,6 @@ import (
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
-
-func findFirstPage(parent pdf.Value) (pdf.Value, error) {
-	value_type := parent.Key("Type").String()
-	if value_type == "/Pages" {
-		for i := 0; i < parent.Key("Kids").Len(); i++ {
-			kid := parent.Key("Kids").Index(i)
-			recurse_parent, recurse_err := findFirstPage(kid)
-			if recurse_err == nil {
-				return recurse_parent, recurse_err
-			}
-		}
-
-		return parent, errors.New("could not find first page")
-	}
-
-	if value_type == "/Page" {
-		return parent, nil
-	}
-
-	return parent, errors.New("could not find first page")
-}
 
 func pdfString(text string) (string, error) {
 	if !isASCII(text) {

@@ -112,3 +112,35 @@ func TestSignEncryptedDocument(t *testing.T) {
 		})
 	}
 }
+
+// The fixture is a one-page PDF with one empty signature widget, encrypted
+// using pdfcpu encrypt -mode aes -key 256 -upw pdfsign -opw pdfsign.
+func TestSignEncryptedExistingField(t *testing.T) {
+	pki := testpki.NewTestPKI(t)
+	pki.StartCRLServer()
+	defer pki.Close()
+	key, cert := pki.IssueLeaf("Alice")
+	doc, err := OpenFileWithPassword("testfiles/encrypted/approval_field.pdf", encryptedTestPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Sign(key, cert, pki.Chain()...).Field("Approval")
+	var out bytes.Buffer
+	if _, err := doc.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+	signed, err := OpenWithPassword(bytes.NewReader(out.Bytes()), int64(out.Len()), encryptedTestPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields := signed.FormFields(); len(fields) != 1 || fields[0].Name != "Approval" || fields[0].Type != "Sig" {
+		t.Fatalf("expected only the original Approval field, got %v", fields)
+	}
+	v := signed.Verify().TrustedRoots(pki.RootPool())
+	if err := v.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if v.Count() != 1 || !v.Valid() {
+		t.Fatalf("expected one valid signature, got %v", v.Signatures())
+	}
+}

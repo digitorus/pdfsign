@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/digitorus/pdfsign/internal/acroform"
 	"github.com/digitorus/pdfsign/internal/render"
 	"github.com/digitorus/pdfsign/sign"
 )
@@ -129,6 +130,16 @@ func (d *Document) Write(output io.Writer) (*Result, error) {
 			signData.TSA.URL = sb.tsa
 			signData.TSA.Username = sb.tsaUser
 			signData.TSA.Password = sb.tsaPass
+		}
+
+		if sb.fieldName != nil {
+			if *sb.fieldName == "" {
+				return nil, fmt.Errorf("signature field name must not be empty")
+			}
+			if sb.pageSet {
+				return nil, fmt.Errorf("Page cannot be combined with Field because the existing field determines the page")
+			}
+			signData.Context = acroform.WithTarget(signData.Context, *sb.fieldName)
 		}
 
 		// Appearance configuration

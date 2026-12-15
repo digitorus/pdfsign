@@ -32,6 +32,7 @@ func TestValidateDSSPAdESLevels(t *testing.T) {
 
 	cases := []struct {
 		name       string
+		file       string
 		wantFormat string
 		configure  func(*SignBuilder)
 	}{
@@ -39,6 +40,12 @@ func TestValidateDSSPAdESLevels(t *testing.T) {
 			name:       "PAdES_B",
 			wantFormat: "PAdES-BASELINE-B",
 			configure:  func(sb *SignBuilder) { sb.Format(PAdES_B) },
+		},
+		{
+			name:       "PAdES_B_existing_field",
+			file:       "testfiles/fields/signature_fields.pdf",
+			wantFormat: "PAdES-BASELINE-B",
+			configure:  func(sb *SignBuilder) { sb.Format(PAdES_B).Field("Signature1") },
 		},
 		{
 			name:       "PAdES_B_T",
@@ -57,7 +64,11 @@ func TestValidateDSSPAdESLevels(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			doc, err := OpenFile("testfiles/testfile20.pdf")
+			file := tc.file
+			if file == "" {
+				file = "testfiles/testfile20.pdf"
+			}
+			doc, err := OpenFile(file)
 			if err != nil {
 				t.Fatalf("%v", err)
 			}
@@ -74,7 +85,11 @@ func TestValidateDSSPAdESLevels(t *testing.T) {
 				t.Fatalf("DSS validation failed: %v", err)
 			}
 
-			for _, sig := range dssResp.Signatures() {
+			signatures := dssResp.Signatures()
+			if len(signatures) != 1 {
+				t.Fatalf("DSS reported %d signatures, want 1", len(signatures))
+			}
+			for _, sig := range signatures {
 				t.Logf("Format=%s, Indication=%s, SubIndication=%s", sig.SignatureFormat, sig.Indication, sig.SubIndication)
 				if sig.SignatureFormat != tc.wantFormat {
 					t.Errorf("DSS reports signature format %q, want %q", sig.SignatureFormat, tc.wantFormat)

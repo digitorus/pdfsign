@@ -126,8 +126,13 @@ type SignatureInfo struct {
 	Contact     string
 	Certificate *x509.Certificate
 	Timestamp   *TimestampInfo
-	ByteRange   [4]int64
-	Format      Format
+	// ByteRange is the signature's /ByteRange as two offset and length
+	// pairs. Only verification sets it, and only when the /ByteRange lies
+	// inside the file, covers at least one byte and has exactly two pairs;
+	// otherwise ByteRange is zero, which therefore always means the range
+	// is unavailable.
+	ByteRange [4]int64
+	Format    Format
 }
 
 // TimestampInfo contains information about a timestamp.
@@ -242,6 +247,8 @@ type SignBuilder struct {
 	format          Format
 	appearance      *Appearance
 	appPage         int
+	fieldName       *string
+	pageSet         bool
 	appX, appY      float64
 	tsa             string
 	tsaUser         string
@@ -349,7 +356,17 @@ func (b *SignBuilder) Appearance(a *Appearance, x, y float64) *SignBuilder {
 // appearance configured via Appearance is placed on. Defaults to 1 if not
 // called. Can be chained before or after Appearance.
 func (b *SignBuilder) Page(page int) *SignBuilder {
+	b.pageSet = true
 	b.appPage = page
+	return b
+}
+
+// Field signs the existing, unsigned signature field with the given fully
+// qualified name, such as "Signature1" or "parent.child", instead of adding a
+// new one. The field keeps its own widgets, so Field cannot be combined with
+// Appearance or Page. Write rejects empty names and fields with /Lock or /SV.
+func (b *SignBuilder) Field(name string) *SignBuilder {
+	b.fieldName = &name
 	return b
 }
 
